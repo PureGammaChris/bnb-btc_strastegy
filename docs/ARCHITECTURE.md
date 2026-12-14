@@ -19,3 +19,26 @@ A separate adapter builds five strictly trailing 32-bar Series in MLSD container
 ## v0.4.1 strict as-of contract
 
 The shared market_data.align_previous_benchmark is now the **single source of truth** for online/offline pairing. For a candle with timestamp t, use only peer[t-15m] with exact UTC grid matching, not same-row informative merges or old ffilled values. The derived MLSD JSON schema v2 requires a one-bar lag marker, whole-source OHLCV/timestamp fingerprint, 105-feature schema, pair-specific model identity and valid training-label maturity. Incorrect or unavailable features fail closed for new entries; model eligibility is visible per candle.
+
+## Offline check for mixed timestamp resolutions and peer gaps
+
+A backtest can read a millisecond `date` column for the asset and a microsecond
+`DatetimeIndex` for the benchmark. Compare timestamps on the same UTC grid
+without rounding off-grid bars. When peer volume is available, a repeated
+close with zero volume must have the same effect as an absent row.
+
+The six synthetic bars in `tests/test_mixed_alignment.py` start at 00:00 UTC.
+The peer repeats its 00:15 close at 00:30 with zero volume. The one-bar lag
+makes the gap visible at 00:45, and the next valid peer bar restores alignment
+at 01:00.
+
+| Asset time (UTC) | Peer time required | Expected benchmark close |
+| --- | --- | --- |
+| 00:30 | 00:15 | 101 |
+| 00:45 | 00:30 | missing |
+| 01:00 | 00:45 | 103 |
+
+Run `python -m pytest -q tests/test_mixed_alignment.py` from the repository
+root with NumPy, pandas and pytest installed. The check runs both mixed-unit
+orders and a nanosecond control entirely in memory. It needs no market files
+or Freqtrade service.
